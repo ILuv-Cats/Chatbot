@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini 2.5 Flash Ultra-Fast Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;700&display=swap');
+        body { font-family: 'Pretendard', sans-serif; background-color: #0f172a; color: #f1f5f9; }
+        
+        .markdown-body pre { background-color: #1e293b; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; border: 1px solid #334155; margin: 0.5rem 0; }
+        .markdown-body code { color: #facc15; font-size: 0.9rem; }
+        .markdown-body p { margin-bottom: 0.5rem; line-height: 1.6; }
+
+        #chat-window::-webkit-scrollbar { width: 4px; }
+        #chat-window::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        /* 입력 차단 시 스타일 */
+        input:disabled { cursor: not-allowed; opacity: 0.6; }
+        button:disabled { cursor: not-allowed; filter: grayscale(1); }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+    <header class="border-b border-slate-800 p-4 bg-slate-900/80 backdrop-blur-md flex justify-between items-center">
+        <div class="flex items-center gap-2">
+            <div id="status-dot" class="w-3 h-3 bg-green-500 rounded-full"></div>
+            <h1 class="text-lg font-bold text-yellow-400">Gemini 2.5 Turbo-Speed</h1>
+        </div>
+        <div class="text-[10px] text-slate-500 font-mono">STABLE | NO_LIMIT</div>
+    </header>
+
+    <main id="chat-window" class="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+        <div class="flex justify-start">
+            <div class="max-w-[85%] bg-yellow-400 text-slate-900 rounded-2xl rounded-tl-none px-4 py-2 shadow-lg font-medium">
+                준비되었습니다. 무엇이든 물어보세요!
+            </div>
+        </div>
+    </main>
+
+    <div id="loading" class="hidden px-6 py-2 text-xs text-yellow-400/80 flex items-center gap-2 animate-pulse">
+        <span>⚡ AI가 응답을 생성하고 있습니다...</span>
+    </div>
+
+    <footer class="p-4 bg-slate-900 border-t border-slate-800">
+        <form id="chat-form" class="max-w-5xl mx-auto flex gap-2">
+            <input type="text" id="user-input" 
+                class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-yellow-500 text-slate-200 transition-all"
+                placeholder="메시지를 입력하세요..." autocomplete="off">
+            <button type="submit" id="submit-btn" 
+                class="bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold px-6 py-3 rounded-xl transition-all active:scale-95 shadow-lg whitespace-nowrap">
+                전송
+            </button>
+        </form>
+    </footer>
+
+    <script>
+        const GEMINI_CONFIG = {
+            API_KEY: "",
+            MODEL_NAME: "gemini-2.5-flash" 
+        };
+
+        const chatWindow = document.getElementById('chat-window');
+        const chatForm = document.getElementById('chat-form');
+        const userInput = document.getElementById('user-input');
+        const submitBtn = document.getElementById('submit-btn');
+        const loading = document.getElementById('loading');
+        const statusDot = document.getElementById('status-dot');
+
+        let isGenerating = false;
+
+        function setGenerating(state) {
+            isGenerating = state;
+            userInput.disabled = state;
+            submitBtn.disabled = state;
+            
+            if (state) {
+                loading.classList.remove('hidden');
+                statusDot.classList.replace('bg-green-500', 'bg-red-500');
+                userInput.placeholder = "AI 응답 중에는 입력할 수 없습니다...";
+            } else {
+                loading.classList.add('hidden');
+                statusDot.classList.replace('bg-red-500', 'bg-green-500');
+                userInput.placeholder = "메시지를 입력하세요...";
+                userInput.focus();
+            }
+        }
+
+        function appendMessage(role, content) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in duration-200`;
+
+            const bubble = document.createElement('div');
+            if (role === 'user') {
+                bubble.className = "max-w-[85%] md:max-w-[70%] bg-slate-700 text-slate-100 rounded-2xl rounded-tr-none px-4 py-2.5 shadow-md";
+                bubble.textContent = content;
+            } else {
+                bubble.className = "max-w-[85%] md:max-w-[70%] bg-yellow-400 text-slate-900 rounded-2xl rounded-tl-none px-4 py-2.5 shadow-md markdown-body";
+                bubble.innerHTML = marked.parse(content);
+            }
+
+            wrapper.appendChild(bubble);
+            chatWindow.appendChild(wrapper);
+            chatWindow.scrollTo({ top: chatWindow.scrollHeight, behavior: 'smooth' });
+        }
+
+        async function callAPI(prompt) {
+            const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_CONFIG.MODEL_NAME}:generateContent?key=${GEMINI_CONFIG.API_KEY}`;
+            
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: {
+                        temperature: 0.7,
+                        maxOutputTokens: 2048,
+                    }
+                })
+            });
+
+            if (!response.ok) throw new Error('연결 오류가 발생했습니다.');
+            const data = await response.json();
+            return data.candidates[0].content.parts[0].text;
+        }
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const text = userInput.value.trim();
+            
+            if (!text || isGenerating) return;
+            if (GEMINI_CONFIG.API_KEY.includes("입력")) {
+                alert("API KEY를 설정해주세요.");
+                return;
+            }
+
+            appendMessage('user', text);
+            userInput.value = '';
+            setGenerating(true);
+
+            try {
+                const aiResponse = await callAPI(text);
+                appendMessage('ai', aiResponse);
+            } catch (error) {
+                appendMessage('ai', `❌ 시스템 오류: ${error.message}`);
+            } finally {
+                setGenerating(false);
+            }
+        });
+    </script>
+</body>
+</html>
